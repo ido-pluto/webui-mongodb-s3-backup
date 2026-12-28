@@ -28,23 +28,21 @@ import Settings from './Settings.astro';
     .tab-data {
         display: none;
     }
+
     .tab-data:target {
         display: block;
     }
 </style>
 
 <script>
-    const updateSelectedTab = (hash = window.location.hash || '#backups') => {
-        window.location.hash = hash;
+    function markSelectedTab() {
         document.querySelectorAll('[role="tab"]').forEach(tab => {
-            tab.setAttribute('aria-selected', 'false');
+            const isSelected = tab.querySelector('a')!.hash === location.hash;
+            tab.setAttribute('aria-selected', String(isSelected));
         });
-        document.querySelector(`[href='${hash}']`).parentElement.setAttribute('aria-selected', 'true');
     }
 
-    updateSelectedTab();
-
-    document.addEventListener('click', e => {
-        setTimeout(updateSelectedTab);
-    });
+    location.hash ||= '#backups';
+    markSelectedTab();
+    window.addEventListener('hashchange', markSelectedTab);
 </script>

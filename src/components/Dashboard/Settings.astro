@@ -1,44 +1,64 @@
 ---
 import { BButton, Bind, BindForm, BInput } from '@astro-utils/forms/forms.js';
-import { jsonDB } from '../../utils/jsonDB.ts';
+import { parseBackupHours, updateSchedule } from '../../server/schedule';
+import { saveSettings, settings } from '../../server/settings';
 import Alert from '../Alert.astro';
-import { changeBackupInterval } from '../../server/backupInterval.ts';
 
-const bind = Bind(jsonDB.data);
+const { mongoAdminConnectionString, backupIntervalHours, maxBackupFiles, backupON, s3Backup } = settings;
+const bind = Bind({ mongoAdminConnectionString, backupIntervalHours, maxBackupFiles, backupON, s3Backup: { ...s3Backup } });
+let message = '';
+let error = '';
 
-function save() {
-    jsonDB.update(data => {
-        data.mongoAdminConnectionString = bind.mongoAdminConnectionString;
-        data.backupIntervalHours = bind.backupIntervalHours;
-        data.maxBackupFiles = bind.maxBackupFiles;
-        data.backupON = bind.backupON;
-        data.s3Backup = bind.s3Backup;
-        return data;
-    });
-    bind.saveSuccess = true;
-    changeBackupInterval();
+async function save() {
+    const { mongoAdminConnectionString, backupIntervalHours, maxBackupFiles, backupON, s3Backup } = bind;
+
+    try {
+        parseBackupHours(backupIntervalHours);
+        await saveSettings({ mongoAdminConnectionString, backupIntervalHours, maxBackupFiles, backupON, s3Backup });
+        updateSchedule();
+        message = 'Settings saved';
+    } catch (reason) {
+        error = String(reason);
+    }
 }
 ---
 
-<div class='max-w-96 flex flex-col gap-3'>
+<div class='settings'>
     <BindForm {bind}>
-        <h1 class='text-xs'>Basic info</h1>
+        {message && <Alert message={message} closeAfter={2.5} />}
+        {(error || bind.errors[0]) && <Alert title='An error occurred' message={error || bind.errors[0].message} />}
 
-        {bind.saveSuccess && <Alert message='Settings saved' />}
-        <BInput placeholder='Mongo connection string' class='w-full' name='mongoAdminConnectionString' />
-        <BInput placeholder='Backup hours, e.g: 24:00,5:00' class='w-full' name='backupIntervalHours' />
-        <BInput placeholder='Max backup files' class='w-full' name='maxBackupFiles' />
+        <h1>Basic info</h1>
+        <BInput placeholder='Mongo connection string' name='mongoAdminConnectionString' />
+        <BInput placeholder='Backup hours, e.g: 24:00,5:00' name='backupIntervalHours' />
+        <BInput type='number' min={1} placeholder='Max backup files' name='maxBackupFiles' />
 
-        <BInput type='checkbox' name='backupON' id='backupON' />
-        <label for='backupON'>Auto backup ON</label>
+        <div>
+            <BInput type='checkbox' name='backupON' id='backupON' />
+            <label for='backupON'>Auto backup ON</label>
+        </div>
 
-        <h1 class='text-xs'>S3 Credentials</h1>
-        <BInput placeholder='Access Key ID' class='w-full' name='s3Backup.accessKeyId' />
-        <BInput placeholder='Secret Access Key' class='w-full' name='s3Backup.secretAccessKey' />
-        <BInput placeholder='Bucket' class='w-full' name='s3Backup.bucket' />
-        <BInput placeholder='Region' class='w-full' name='s3Backup.region' />
-        <BInput placeholder='Endpoint' class='w-full' name='s3Backup.endpoint' />
+        <h1>S3 Credentials</h1>
+        <BInput placeholder='Access Key ID' name='s3Backup.accessKeyId' />
+        <BInput placeholder='Secret Access Key' name='s3Backup.secretAccessKey' />
+        <BInput placeholder='Bucket' name='s3Backup.bucket' />
+        <BInput placeholder='Region' name='s3Backup.region' />
+        <BInput placeholder='Endpoint' name='s3Backup.endpoint' />
 
-        <BButton class='w-full' onClick={save}>Save</BButton>
+        <BButton onClick={save} whenFormOK>Save</BButton>
     </BindForm>
 </div>
+
+<style>
+    .settings {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        max-width: 384px;
+    }
+
+    h1 {
+        margin: 0;
+        font-size: 12px;
+    }
+</style>

@@ -1,52 +1,33 @@
 ---
-import { BButton, Bind, BindForm } from '@astro-utils/forms/forms.js';
-import { isLoggedIn } from '../utils/isLoggedIn.ts';
-import Alert from './Alert.astro';
-
-const isLoginIn = isLoggedIn(Astro);
-const bind = Bind({
-    isLoginIn: isLoginIn,
-});
+import { BButton } from '@astro-utils/forms/forms.js';
 
 function logout() {
-    delete Astro.locals.session.password;
-    bind.loggedOut = true;
-    Astro.locals.forms.redirectTimeoutSeconds('/login', 2);
+    delete Astro.locals.session.loggedIn;
+    Astro.locals.forms.redirect('/login');
 }
 ---
 
-<BindForm {bind} omitState={['loggedOut']}>
-    <div class='window'>
-        <div class='window-body flex justify-between'>
-            <a href='/'>
-                <span class='flex items-center gap-2'>
-                    <img src='/favicon.png' class='logo' />
-                    Mongo Admin
-                </span>
-            </a>
+<div class='window'>
+    <div class='window-body bar'>
+        <a href='/'>
+            <img src='/favicon.png' alt='' width='30' height='30' />
+            Mongo Admin
+        </a>
 
-            {
-                bind.isLoginIn ? (
-                    <BButton class='font-bold' onClick={logout}>
-                        Logout
-                    </BButton>
-                ) : null
-            }
-        </div>
+        {Astro.locals.session.loggedIn && <BButton onClick={logout}>Logout</BButton>}
     </div>
-
-    {
-        bind.loggedOut ? (
-            <div class='flex justify-center mt-5'>
-                <Alert message='You have been logged out' zIndex={999}/>
-            </div>
-        ) : null
-    }
-</BindForm>
+</div>
 
 <style>
-    .logo {
-        width: 30px;
-        height: 30px;
+    .bar {
+        display: flex;
+        justify-content: space-between;
+    }
+
+    a {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        text-decoration: none;
     }
 </style>

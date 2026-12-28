@@ -1,199 +1,150 @@
 ---
 import { BButton, Bind, BindForm } from '@astro-utils/forms/forms.js';
-import { listAllS3Files, createDownloadLink } from '../../server/s3user.ts';
-import { timeAgo } from '../../utils/timeAgo.ts';
-import prettyBytes from 'pretty-bytes';
+import { backupDatabase, getRunningTask, restoreDatabase } from '../../server/backup';
+import { createDownloadLink, deleteFile, listFiles, type StoredFile } from '../../server/s3';
+import { saveSettings, settings } from '../../server/settings';
+import { formatSize, formatTimeAgo } from '../../utils/format';
 import Alert from '../Alert.astro';
-import { deleteFileS3 } from '../../server/s3user.ts';
-import { backupDatabase, restoreDatabaseFromZip, isBackupInProgress, isRestoreInProgress } from '../../server/mongoBackup.ts';
-import { jsonDB } from '../../utils/jsonDB.ts';
 
-const bind = Bind({
-    latestIntervalError: jsonDB.data.latestIntervalError,
-});
+const bind = Bind<{ fileToDelete: StoredFile | null; fileToRestore: StoredFile | null }>({ fileToDelete: null, fileToRestore: null });
+let files: StoredFile[] = [];
+let fileToDownload = null as StoredFile | null;
+let message = '';
+let error = '';
 
-async function getAllFiles() {
-    const allFiles = await listAllS3Files();
-    return allFiles.sort((a, b) => b.LastModified - a.LastModified);
+async function loadFiles() {
+    if (settings.s3Backup.bucket) {
+        files = await listFiles();
+    }
 }
 
-async function reload(showReloaded = true) {
+async function run(action: () => Promise<string>) {
     try {
-        bind.allFiles = await getAllFiles();
-        if (showReloaded) {
-            bind.reloaded = true;
-        }
-    } catch (error) {
-        bind.allFiles ??= [];
-        bind.error = error;
+        message = await action();
+        await loadFiles();
+    } catch (reason) {
+        error = reason instanceof Error ? reason.message : String(reason);
     }
 }
 
-if (!bind.allFiles) {
-    await reload(false);
+async function reload() {
+    await loadFiles();
+    return 'Reloaded';
 }
 
-async function downloadFile(file: any) {
-    try {
-        bind.downloadLink = await createDownloadLink(file.Key);
-        bind.selectedFile = file;
-    } catch (error) {
-        bind.error = error;
-    }
+async function removeFile({ key }: StoredFile) {
+    bind.fileToDelete = null;
+    await deleteFile(key);
+    return 'File Deleted';
 }
 
-async function deleteFileAndReload(file: any) {
-    try {
-        await deleteFileS3(file.Key);
-        bind.deleteSuccess = true;
-        await reload(false);
-    } catch (error) {
-        bind.error = error;
-    }
-
-    bind.deleteFile = null;
+function restoreFile({ key }: StoredFile) {
+    bind.fileToRestore = null;
+    return restoreDatabase(key);
 }
 
-async function createBackup() {
-    if (isBackupInProgress()) {
-        bind.error = 'Backup is already in progress';
-        return;
-    }
-
-    try {
-        const response = backupDatabase();
-        bind.success = response;
-        await reload(false);
-    } catch (error) {
-        bind.error = error;
-    }
-}
-
-async function restoreDatabase(key: string) {
-    if (isRestoreInProgress()) {
-        bind.error = 'Restore is already in progress';
-        return;
-    }
-
-    try {
-        const response = await restoreDatabaseFromZip(key);
-        bind.success = response;
-    } catch (error) {
-        bind.error = error;
-    }
-
-    bind.restoreBackupFromFile = null;
-}
-
-function closeLatestIntervalError() {
-    bind.latestIntervalError = null;
-    jsonDB.update(data => {
-        data.latestIntervalError = null;
-        return data;
-    });
-}
+await run(async () => '');
 ---
 
-<div class='flex flex-col gap-4'>
-    <BindForm {bind} omitState={['reloaded', 'downloadLink', 'selectedFile', 'deleteSuccess', 'error', 'backupCreated', 'success']}>
-        <div class='flex justify-between'>
-            <BButton onClick={reload}>Reload</BButton>
-            <BButton onClick={createBackup} disabled={isBackupInProgress()}>Create Backup</BButton>
-        </div>
-        {bind.reloaded && <Alert message='Reloaded' />}
-        {bind.deleteSuccess && <Alert message='File Deleted' />}
-        {bind.backupCreated && <Alert message='Backup Created' />}
-        {bind.error && <Alert title='An error occurred' message={bind.error} closeAfter={0} />}
-        {bind.latestIntervalError && <Alert title='An error occurred in interval backup' message={bind.latestIntervalError} closeAction={closeLatestIntervalError} closeAfter={0} />}
-        {bind.success && <Alert message={bind.success} closeAfter={0} />}
+<BindForm {bind}>
+    <div class='toolbar'>
+        <BButton onClick={() => run(reload)}>Reload</BButton>
+        <BButton onClick={() => run(backupDatabase)} disabled={Boolean(getRunningTask())}>
+            {getRunningTask() ? `${getRunningTask()} in progress` : 'Create Backup'}
+        </BButton>
+    </div>
 
-        {
-            bind.downloadLink && (
-                <Alert title='Download File' closeAfter={0}>
-                    <div>
-                        <a href={bind.downloadLink} target='_block' download={bind.selectedFile.Key}>
-                            Click here to download "{bind.selectedFile.Key}" ({prettyBytes(bind.selectedFile.Size)})
-                        </a>
-                    </div>
-                </Alert>
-            )
-        }
+    {message && <Alert message={message} closeAfter={message.includes('\n') ? undefined : 2.5} />}
+    {error && <Alert title='An error occurred' message={error} />}
+    {settings.latestIntervalError && (
+        <Alert title='An error occurred in interval backup' message={settings.latestIntervalError} closeAction={() => saveSettings({ latestIntervalError: '' })} />
+    )}
 
-        {
-            bind.deleteFile && (
-                <Alert title='Delete File' closeAfter={0} closeAction={() => (bind.deleteFile = null)}>
-                    <div>
-                        Are you sure you want to delete "{bind.deleteFile.Key}" ({prettyBytes(bind.deleteFile.Size)})?
-                    </div>
-                    <section class='field-row justify-end mt-2'>
-                        <BButton onClick={() => deleteFileAndReload(bind.deleteFile)}>Yes</BButton>
-                        <BButton onClick={() => (bind.deleteFile = null)}>No</BButton>
-                    </section>
-                </Alert>
-            )
-        }
+    {fileToDownload && (
+        <Alert title='Download File'>
+            <a href={createDownloadLink(fileToDownload.key)} target='_blank'>
+                Click here to download "{fileToDownload.key}" ({formatSize(fileToDownload.size)})
+            </a>
+        </Alert>
+    )}
 
-        {
-            bind.restoreBackupFromFile && (
-                <Alert title='Restore Backup' closeAfter={0} closeAction={() => (bind.restoreBackupFromFile = null)}>
-                    <div>
-                        Are you sure you want to restore the backup from "{bind.restoreBackupFromFile.Key}" ({prettyBytes(bind.restoreBackupFromFile.Size)})?
-                    </div>
-                    <section class='field-row justify-end mt-2'>
-                        <BButton onClick={() => restoreDatabase(bind.restoreBackupFromFile.Key)}>Yes</BButton>
-                        <BButton onClick={() => (bind.restoreBackupFromFile = null)}>No</BButton>
-                    </section>
-                </Alert>
-            )
-        }
+    {bind.fileToDelete && (
+        <Alert title='Delete File' closeAction={() => (bind.fileToDelete = null)}>
+            <p>Are you sure you want to delete "{bind.fileToDelete.key}" ({formatSize(bind.fileToDelete.size)})?</p>
+            <section class='field-row answers'>
+                <BButton onClick={() => run(() => removeFile(bind.fileToDelete!))}>Yes</BButton>
+                <BButton onClick={() => (bind.fileToDelete = null)}>No</BButton>
+            </section>
+        </Alert>
+    )}
 
-        <div class='sunken-panel' style='max-height: calc(90vh - 200px);'>
-            <table class='interactive w-full'>
-                <thead>
+    {bind.fileToRestore && (
+        <Alert title='Restore Backup' closeAction={() => (bind.fileToRestore = null)}>
+            <p>
+                Are you sure you want to restore the backup from "{bind.fileToRestore.key}" ({formatSize(bind.fileToRestore.size)})?
+                It replaces the current data.
+            </p>
+            <section class='field-row answers'>
+                <BButton onClick={() => run(() => restoreFile(bind.fileToRestore!))}>Yes</BButton>
+                <BButton onClick={() => (bind.fileToRestore = null)}>No</BButton>
+            </section>
+        </Alert>
+    )}
+
+    {!settings.s3Backup.bucket && <p>Fill in the S3 credentials in the Settings tab to start.</p>}
+
+    <div class='sunken-panel'>
+        <table class='interactive'>
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Date</th>
+                    <th>Size</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {files.map(file => (
                     <tr>
-                        <th>Name</th>
-                        <th>Date</th>
-                        <th>Size</th>
-                        <th>Actions</th>
+                        <td>{file.key}</td>
+                        <td title={file.lastModified}>{formatTimeAgo(file.lastModified)}</td>
+                        <td>{formatSize(file.size)}</td>
+                        <td>
+                            <BButton connectId={`download-${file.key}`} onClick={() => (fileToDownload = file)}>Download</BButton>
+                            <BButton connectId={`delete-${file.key}`} onClick={() => (bind.fileToDelete = file)}>Delete</BButton>
+                            <BButton connectId={`restore-${file.key}`} onClick={() => (bind.fileToRestore = file)}>Restore</BButton>
+                        </td>
                     </tr>
-                </thead>
-                <tbody>
-                    {
-                        bind.allFiles.map(file => (
-                            <tr>
-                                <td>{file.Key}</td>
-                                <td>{timeAgo.format(file.LastModified)}</td>
-                                <td>{prettyBytes(file.Size)}</td>
-                                <th>
-                                    <BButton onClick={() => downloadFile(file)}>Download</BButton>
-                                    <BButton onClick={() => (bind.deleteFile = file)}>Delete</BButton>
-                                    <BButton onClick={() => (bind.restoreBackupFromFile = file)}>Restore</BButton>
-                                </th>
-                            </tr>
-                        ))
-                    }
-                </tbody>
-            </table>
-        </div>
-    </BindForm>
-</div>
+                ))}
+            </tbody>
+        </table>
+    </div>
+</BindForm>
+
+<style>
+    .toolbar {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 16px;
+    }
+
+    .answers {
+        justify-content: flex-end;
+    }
+
+    .sunken-panel {
+        max-height: calc(90vh - 200px);
+    }
+
+    table {
+        width: 100%;
+    }
+</style>
 
 <script>
-    document.querySelectorAll('table.interactive').forEach(element => {
-        element.addEventListener('click', event => {
-            const highlightedClass = 'highlighted';
-            const isRow = element => element.tagName === 'TR' && element.parentElement.tagName === 'TBODY';
-            const newlySelectedRow: any = event.composedPath().find(isRow);
-            const previouslySelectedRow: any = Array.from(newlySelectedRow.parentElement.children)
-                .filter(isRow)
-                .find((element: any) => element.classList.contains(highlightedClass));
-            if (previouslySelectedRow) {
-                previouslySelectedRow.classList.toggle(highlightedClass);
-            }
-
-            if (newlySelectedRow) {
-                newlySelectedRow.classList.toggle(highlightedClass);
-            }
-        });
+    document.querySelector('table.interactive tbody')!.addEventListener('click', event => {
+        const row = (event.target as Element).closest('tr');
+        document.querySelector('tr.highlighted')?.classList.remove('highlighted');
+        row?.classList.add('highlighted');
     });
 </script>

@@ -1,0 +1,15 @@
+@font-face {
+    font-family: PixelifySans;
+    src: url(/PixelifySans-VariableFont_wght.ttf);
+}
+
+* {
+    box-sizing: border-box;
+    font-family: PixelifySans, 'Courier New', Courier, monospace !important;
+}
+
+body {
+    margin: 0;
+    background: #c0c0c0;
+    zoom: 1.6;
+}

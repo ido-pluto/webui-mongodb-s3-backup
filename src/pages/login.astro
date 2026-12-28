@@ -1,34 +1,48 @@
 ---
 import { BButton, Bind, BindForm, BInput } from '@astro-utils/forms/forms.js';
-import Website from '../layouts/Website/Website.astro';
 import Alert from '../components/Alert.astro';
-import { WEBSITE_PASSWORD } from '../config.ts';
+import { WEBSITE_PASSWORD } from '../config';
+import Website from '../layouts/Website.astro';
+import { countLoginFailure, isLoginBlocked } from '../server/loginLimit';
 
-const bind = Bind();
+const bind = Bind({ password: '' });
+let error = '';
 
 function login() {
-    if (bind.password === WEBSITE_PASSWORD) {
-        bind.success = true;
-        Astro.locals.session.password = bind.password;
-        Astro.locals.forms.redirectTimeoutSeconds('/', 2);
-    } else {
-        bind.error = true;
+    if (isLoginBlocked()) {
+        error = 'Too many wrong passwords, try again in 15 minutes';
+        return;
     }
+
+    if (bind.password !== WEBSITE_PASSWORD) {
+        countLoginFailure();
+        error = 'Password did not match';
+        return;
+    }
+
+    Astro.locals.session.loggedIn = true;
+    Astro.locals.forms.redirect('/');
 }
 ---
 
 <Website title='Login'>
-    <div class="flex justify-center mt-20">
+    <div class='login'>
         <fieldset>
             <legend>Login</legend>
-            <BindForm {bind} omitState={['success', 'error']}>
-                {bind.success ? <Alert>Login successful</Alert> : null}
-                {bind.error ? <Alert title='Login Error'>Password did not match</Alert> : null}
-    
-                <BInput type='password' name='password' placeholder='password' required />
+            <BindForm {bind} omitState={['password']}>
+                {error && <Alert title='Login Error' message={error} />}
+
+                <BInput type='password' name='password' placeholder='password' aria-label='Password' autocomplete='current-password' required props={{ value: '' }} />
                 <BButton onClick={login} whenFormOK>Submit</BButton>
             </BindForm>
         </fieldset>
     </div>
-
 </Website>
+
+<style>
+    .login {
+        display: flex;
+        justify-content: center;
+        margin-top: 80px;
+    }
+</style>
