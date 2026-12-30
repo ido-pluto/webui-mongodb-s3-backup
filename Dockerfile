@@ -7,7 +7,7 @@ RUN bun run build
 RUN bun install --frozen-lockfile --production
 
 FROM mongo:8
-RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends unzip curl && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
