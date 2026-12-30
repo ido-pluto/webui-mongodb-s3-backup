@@ -69,18 +69,13 @@ start_web() {
     WARMUP_PID=$!
 }
 
-wait_for_replica_dns() {
+ensure_replica_host_resolves() {
     [ -n "${REPLICA_SET_HOST:-}" ] || return 0
 
     local hostname="${REPLICA_SET_HOST%%:*}"
-    for _ in {1..30}; do
-        [ "$STOPPING" -eq 1 ] && exit 0
-        if getent hosts "$hostname" > /dev/null 2>&1; then
-            return 0
-        fi
-        sleep_interruptible 0.5
-    done
-    echo "Warning: could not resolve REPLICA_SET_HOST ($hostname) before starting MongoDB" >&2
+    if [ "$hostname" != "localhost" ] && [ "$hostname" != "127.0.0.1" ] && ! grep -qwF "$hostname" /etc/hosts; then
+        echo "127.0.0.1 $hostname" >> /etc/hosts
+    fi
 }
 
 spawn_mongo() {
@@ -181,7 +176,7 @@ trap 'shutdown; exit 0' TERM INT
 
 prepare_environment
 start_web
-wait_for_replica_dns
+ensure_replica_host_resolves
 start_mongo
 init_replica_set
 
