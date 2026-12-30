@@ -24,7 +24,8 @@ Open the site at `http://localhost:4321` or behind an HTTPS proxy: the login coo
 |---|---|
 | `WEBSITE_PASSWORD` | Required. The password of the site |
 | `WEBSITE_SECRET` | Signs the login cookie. Without it everyone is logged out when the container restarts |
-| `MONGO_INITDB_ROOT_USERNAME`, `MONGO_INITDB_ROOT_PASSWORD` | The database user, created when `/data/db` is empty. Letters and digits are the easiest |
+| `MONGO_INITDB_ROOT_USERNAME`, `MONGO_INITDB_ROOT_PASSWORD` | The database user, required and created only when `/data/db` is empty. Letters and digits are the easiest |
+| `REPLICA_SET_HOST` | Optional. Replica set member host (e.g. `my-mongo-service:27017`). Waits for DNS before starting MongoDB and uses it when initializing a fresh `/data/db` (defaults to `localhost:27017`) |
 | `TZ` | The time zone of the backup hours, `Asia/Jerusalem` by default |
 
 On an empty `/data/db` the container creates the user and starts the replica set `rs0`. From outside the container connect with `directConnection=true`.
